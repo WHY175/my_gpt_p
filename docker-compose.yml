@@ -1,0 +1,179 @@
+services:
+  frontend-lb:
+    image: nginx:1.27-alpine
+    container_name: qa-frontend-lb
+    ports: ["80:80"]
+    depends_on:
+      frontend1:
+        condition: service_started
+      frontend2:
+        condition: service_started
+    volumes:
+      - ./nginx/frontend.conf.d:/etc/nginx/conf.d:ro
+    restart: unless-stopped
+
+  backend-lb:
+    image: nginx:1.27-alpine
+    container_name: qa-backend-lb
+    ports: ["8080:80"]
+    depends_on:
+      app1:
+        condition: service_healthy
+      app2:
+        condition: service_healthy
+    volumes:
+      - ./nginx/backend.conf.d:/etc/nginx/conf.d:ro
+    restart: unless-stopped
+
+  frontend1:
+    build: ./frontend
+    container_name: qa-frontend1
+    restart: unless-stopped
+
+  frontend2:
+    build: ./frontend
+    container_name: qa-frontend2
+    restart: unless-stopped
+
+  app1:
+    build: ./backend
+    container_name: qa-backend1
+    env_file: [./backend/.env.example]
+    environment:
+      MYSQL_HOST: mysql
+      REDIS_URL: redis://redis:6379/0
+      MYSQL_DB: qa_platform
+    depends_on:
+      mysql:
+        condition: service_started
+      redis:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).read()"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    volumes:
+      - ./runtime/logs/app1:/srv/backend/logs
+      - ./runtime/tmp/app1:/srv/backend/tmp
+    restart: unless-stopped
+
+  app2:
+    build: ./backend
+    container_name: qa-backend2
+    env_file: [./backend/.env.example]
+    environment:
+      MYSQL_HOST: mysql
+      REDIS_URL: redis://redis:6379/0
+      MYSQL_DB: qa_platform
+    depends_on:
+      mysql:
+        condition: service_started
+      redis:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).read()"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    volumes:
+      - ./runtime/logs/app2:/srv/backend/logs
+      - ./runtime/tmp/app2:/srv/backend/tmp
+    restart: unless-stopped
+
+  mysql:
+    image: mysql:8.0
+    container_name: qa-mysql
+    command: --default-authentication-plugin=mysql_native_password
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: qa_platform
+    ports: ["3306:3306"]
+    volumes: [mysql_data:/var/lib/mysql]
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: qa-redis
+    ports: ["6379:6379"]
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redis_data:/data]
+    restart: unless-stopped
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.0
+    container_name: qa-elasticsearch
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    ports: ["9200:9200"]
+    volumes: [elastic_data:/usr/share/elasticsearch/data]
+    restart: unless-stopped
+
+  logstash:
+    image: docker.elastic.co/logstash/logstash:8.15.0
+    container_name: qa-logstash
+    depends_on:
+      elasticsearch:
+        condition: service_started
+    ports: ["5044:5044"]
+    volumes:
+      - ./logstash/pipeline:/usr/share/logstash/pipeline:ro
+    restart: unless-stopped
+
+  filebeat:
+    image: docker.elastic.co/beats/filebeat:8.15.0
+    container_name: qa-filebeat
+    user: root
+    depends_on:
+      logstash:
+        condition: service_started
+    volumes:
+      - ./filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - ./runtime/logs:/var/log/qa-platform:ro
+    command: ["filebeat", "-e", "--strict.perms=false"]
+    restart: unless-stopped
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.15.0
+    container_name: qa-kibana
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+    depends_on:
+      elasticsearch:
+        condition: service_started
+    ports: ["5601:5601"]
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: qa-prometheus
+    ports: ["9090:9090"]
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    container_name: qa-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_DEFAULT_THEME: light
+    depends_on:
+      prometheus:
+        condition: service_started
+    ports: ["3000:3000"]
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+    restart: unless-stopped
+
+volumes:
+  mysql_data:
+  redis_data:
+  elastic_data:
+  grafana_data:

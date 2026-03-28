@@ -1,0 +1,8 @@
+-- Example migration. Rename to 004_add_report_table.sql when needed.
+-- CREATE TABLE IF NOT EXISTS test_reports (
+--     id INT PRIMARY KEY AUTO_INCREMENT,
+--     case_id INT NOT NULL,
+--     status VARCHAR(32) NOT NULL,
+--     report_json JSON NULL,
+--     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+-- );
