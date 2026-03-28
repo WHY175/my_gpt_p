@@ -18,7 +18,7 @@ async def lifespan(app: FastAPI):
     await close_db()
     await close_redis()
 
-app = FastAPI(title="QA Automation Platform API", version="4.1.0", lifespan=lifespan)
+app = FastAPI(title="QA Automation Platform API", version="4.2.0", lifespan=lifespan)
 app.add_middleware(RequestLoggingMiddleware)
 app.add_middleware(
     CORSMiddleware,
@@ -28,8 +28,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(api_router)
-Instrumentator().instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
+
+Instrumentator(
+    should_group_status_codes=False,
+    should_ignore_untemplated=False,
+    should_respect_env_var=True,
+    should_instrument_requests_inprogress=True,
+    excluded_handlers=["/metrics"],
+    env_var_name="ENABLE_METRICS",
+    inprogress_name="http_requests_inprogress",
+    inprogress_labels=True,
+).instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
 
 @app.get("/healthz", tags=["system"])
 async def healthz():
-    return {"status": "ok", "version": "4.1.0"}
+    return {"status": "ok", "version": "4.2.0"}
